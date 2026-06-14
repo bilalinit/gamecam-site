@@ -1,0 +1,1691 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GAMECAM — Camera Navigator CHAIN</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@300;400;500&display=swap" rel="stylesheet">
+    <style>
+        *, *::before, *::after {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        :root {
+            --bg: #0a0a0a;
+            --bg-light: #111111;
+            --text: #e8e8e8;
+            --text-muted: #888888;
+            --text-dim: #444444;
+            --accent: #ffffff;
+            --grain: url('data:image/svg+xml;utf8,<svg viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg"><filter id="n"><feTurbulence type="fractalNoise" baseFrequency="0.7" numOctaves="2" stitchTiles="stitch"/></filter><rect width="100%" height="100%" filter="url(%23n)" opacity="0.3"/></svg>');
+        }
+
+        html {
+            scroll-behavior: smooth;
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            overflow-x: hidden;
+            -webkit-font-smoothing: antialiased;
+            transition: background 0.6s ease, color 0.6s ease;
+        }
+
+        body.inverted {
+            --bg: #f2f2f2;
+            --bg-light: #e8e8e8;
+            --text: #0a0a0a;
+            --text-muted: #444444;
+            --text-dim: #777777;
+        }
+
+        body.inverted::before {
+            filter: invert(1);
+        }
+
+        body.inverted #dot-matrix,
+        body.inverted #wireframe-canvas {
+            filter: invert(1);
+        }
+
+        body.inverted .scroll-indicator {
+            background: rgba(0,0,0,0.12);
+        }
+
+        body.inverted .scroll-indicator .dot {
+            background: rgba(0,0,0,0.6);
+        }
+
+        body.inverted .node-content {
+            border-color: rgba(0,0,0,0.12);
+        }
+
+        body.inverted .node-content:hover {
+            border-color: rgba(0,0,0,0.25);
+        }
+
+        body.inverted .connector-line {
+            background: rgba(0,0,0,0.12);
+        }
+
+        body.inverted footer {
+            border-top-color: rgba(0,0,0,0.06);
+        }
+
+        /* Grain overlay — animated noise */
+        body::before {
+            content: '';
+            position: fixed;
+            top: -10%;
+            left: -10%;
+            width: 120%;
+            height: 120%;
+            background: var(--grain);
+            background-size: 220px 220px;
+            pointer-events: none;
+            z-index: 9999;
+            opacity: 0.85;
+            animation: grainShift 0.35s steps(8) infinite;
+        }
+
+        @keyframes grainShift {
+            0% { transform: translate(0, 0); }
+            12.5% { transform: translate(-1.5%, -2.5%); }
+            25% { transform: translate(2.5%, -1.5%); }
+            37.5% { transform: translate(-2.5%, 1.5%); }
+            50% { transform: translate(1.5%, 2.5%); }
+            62.5% { transform: translate(-1.5%, -1.5%); }
+            75% { transform: translate(2.5%, 1.5%); }
+            87.5% { transform: translate(-2.5%, -2.5%); }
+            100% { transform: translate(0, 0); }
+        }
+
+        /* Viewport border frame — canvas overlay with sharp outer, rounded inner corners */
+        #frameCanvas {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            pointer-events: none;
+            z-index: 9998;
+            opacity: 0;
+            transition: opacity 1.6s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+
+        #frameCanvas.active {
+            opacity: 1;
+        }
+
+        /* Navigation */
+        nav {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            padding: 2rem 3rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            z-index: 100;
+            mix-blend-mode: difference; /* self-inverts vs backdrop; child colors are fixed-light (not --text) so they invert in both themes */
+        }
+
+        .logo {
+            display: flex;
+            align-items: flex-start;
+            gap: 0.75rem;
+        }
+
+        .logo-icon {
+            width: 32px;
+            height: 32px;
+            position: relative;
+        }
+
+        .logo-icon svg {
+            width: 100%;
+            height: 100%;
+        }
+
+        .logo-text {
+            font-size: 0.75rem;
+            font-weight: 500;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            line-height: 1.2;
+            color: #e8e8e8;
+        }
+
+        .nav-links {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 0.2rem;
+        }
+
+        .nav-links a {
+            font-size: 0.85rem;
+            font-weight: 400;
+            letter-spacing: 0.05em;
+            text-transform: uppercase;
+            color: #e8e8e8;
+            text-decoration: none;
+            transition: opacity 0.3s ease;
+            line-height: 1.3;
+        }
+
+        .nav-links a:hover {
+            opacity: 0.5;
+        }
+
+        .go-fast {
+            font-size: 0.85rem;
+            font-weight: 500;
+            letter-spacing: 0.05em;
+            text-transform: uppercase;
+            color: #e8e8e8;
+        }
+
+        /* Sections */
+        section {
+            position: relative;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            padding: 6rem 2rem;
+        }
+
+        /* Hero Section */
+        .hero {
+            min-height: 100vh;
+            justify-content: flex-end;
+            align-items: flex-start;
+            padding-bottom: 4rem;
+        }
+
+        #dot-matrix {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 85vw;
+            height: 55vh;
+            z-index: 1;
+        }
+
+        .hero-text {
+            position: relative;
+            z-index: 2;
+            width: 100%;
+            padding: 0 2rem;
+        }
+
+        .hero-subtitle {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.75rem;
+            font-weight: 300;
+            letter-spacing: 0.15em;
+            text-transform: uppercase;
+            color: var(--text-muted);
+            margin-bottom: 1.5rem;
+            opacity: 0;
+            animation: fadeIn 1s ease 0.5s forwards;
+        }
+
+        .hero-title {
+            font-size: clamp(3rem, 10vw, 9rem);
+            font-weight: 800;
+            letter-spacing: -0.03em;
+            line-height: 0.9;
+            text-transform: uppercase;
+            color: var(--text);
+            overflow: hidden;
+        }
+
+        .hero-title span {
+            display: inline-block;
+            transform: translateY(100%);
+            animation: slideUp 1.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+
+        .hero-title span:nth-child(1) { animation-delay: 0.2s; }
+        .hero-title span:nth-child(2) { animation-delay: 0.35s; }
+
+        /* Chain Section */
+        .chain-section {
+            background: var(--bg-light);
+            justify-content: center;
+            overflow: hidden;
+        }
+
+        #wireframe-canvas {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 80vw;
+            height: 60vh;
+            z-index: 1;
+        }
+
+        .chain-text {
+            position: relative;
+            z-index: 2;
+            width: 100%;
+            text-align: center;
+            margin-top: 50vh;
+        }
+
+        .chain-label {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.7rem;
+            font-weight: 300;
+            letter-spacing: 0.2em;
+            text-transform: uppercase;
+            color: var(--text-dim);
+            margin-bottom: 1rem;
+        }
+
+        .chain-title {
+            font-size: clamp(2.5rem, 8vw, 7rem);
+            font-weight: 700;
+            letter-spacing: -0.02em;
+            line-height: 0.95;
+            text-transform: uppercase;
+            color: var(--text);
+        }
+
+        /* Features Section */
+        .features {
+            padding: 10rem 3rem;
+            min-height: 110vh;
+        }
+
+        .features-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 3rem;
+            max-width: 1200px;
+            width: 100%;
+        }
+
+        .feature-item {
+            opacity: 0;
+            transform: translateY(40px);
+            transition: opacity 0.8s ease, transform 0.8s ease;
+        }
+
+        .feature-item.visible {
+            opacity: 1;
+            transform: translateY(0);
+        }
+
+        .feature-num {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.7rem;
+            color: var(--text-dim);
+            margin-bottom: 1rem;
+            letter-spacing: 0.1em;
+        }
+
+        .feature-title {
+            font-size: 1.1rem;
+            font-weight: 600;
+            letter-spacing: -0.01em;
+            margin-bottom: 0.75rem;
+            text-transform: uppercase;
+        }
+
+        .feature-desc {
+            font-size: 0.9rem;
+            font-weight: 300;
+            color: var(--text-muted);
+            line-height: 1.6;
+        }
+
+        /* Why Gamecam Section */
+        .why-gamecam {
+            background: var(--bg-light);
+            min-height: auto;
+            padding: 8rem 3rem;
+        }
+
+        .why-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: 3rem;
+            max-width: 1200px;
+            width: 100%;
+            margin-bottom: 6rem;
+        }
+
+        .why-item {
+            opacity: 0;
+            transform: translateY(40px);
+            transition: opacity 0.8s ease, transform 0.8s ease;
+        }
+
+        .why-item.visible {
+            opacity: 1;
+            transform: translateY(0);
+        }
+
+        .why-stat {
+            font-family: 'Inter', sans-serif;
+            font-size: clamp(3rem, 7vw, 5rem);
+            font-weight: 800;
+            letter-spacing: -0.04em;
+            line-height: 1;
+            color: var(--text);
+            margin-bottom: 1rem;
+        }
+
+        .why-title {
+            font-size: 1rem;
+            font-weight: 600;
+            letter-spacing: -0.01em;
+            text-transform: uppercase;
+            margin-bottom: 0.75rem;
+        }
+
+        .why-desc {
+            font-size: 0.9rem;
+            font-weight: 300;
+            color: var(--text-muted);
+            line-height: 1.6;
+        }
+
+        .why-statement {
+            max-width: 1000px;
+            width: 100%;
+        }
+
+        .why-line {
+            font-size: clamp(1.5rem, 4vw, 3rem);
+            font-weight: 500;
+            letter-spacing: -0.02em;
+            line-height: 1.2;
+            color: var(--text-muted);
+            opacity: 0;
+            transform: translateY(30px);
+            transition: opacity 0.8s ease, transform 0.8s ease;
+        }
+
+        .why-line.visible {
+            opacity: 1;
+            transform: translateY(0);
+        }
+
+        .why-line-accent {
+            color: var(--text);
+            font-weight: 700;
+            margin-top: 1rem;
+        }
+
+        /* Architecture Section */
+        .architecture {
+            min-height: auto;
+            padding: 8rem 3rem;
+        }
+
+        .section-header {
+            width: 100%;
+            max-width: 1200px;
+            margin-bottom: 4rem;
+        }
+
+        .section-label {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.7rem;
+            font-weight: 300;
+            letter-spacing: 0.2em;
+            text-transform: uppercase;
+            color: var(--text-dim);
+            margin-bottom: 1rem;
+        }
+
+        .section-title {
+            font-size: clamp(2rem, 5vw, 4rem);
+            font-weight: 700;
+            letter-spacing: -0.02em;
+            line-height: 1;
+            text-transform: uppercase;
+        }
+
+        .pipeline {
+            width: 100%;
+            max-width: 800px;
+            display: flex;
+            flex-direction: column;
+            gap: 0;
+            position: relative;
+        }
+
+        .pipeline-node {
+            position: relative;
+            display: grid;
+            grid-template-columns: 60px 1fr 60px;
+            align-items: center;
+            gap: 1.5rem;
+            padding: 1.5rem 0;
+            opacity: 0;
+            transform: translateY(40px);
+            transition: opacity 0.8s ease, transform 0.8s ease;
+        }
+
+        .pipeline-node.visible {
+            opacity: 1;
+            transform: translateY(0);
+        }
+
+        .pipeline-node:nth-child(1) { transition-delay: 0s; }
+        .pipeline-node:nth-child(2) { transition-delay: 0.2s; }
+        .pipeline-node:nth-child(3) { transition-delay: 0.4s; }
+
+        .node-index {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.65rem;
+            font-weight: 400;
+            letter-spacing: 0.15em;
+            color: var(--text-dim);
+            text-align: center;
+        }
+
+        .node-content {
+            border: 1px solid rgba(255,255,255,0.12);
+            padding: 1.75rem;
+            background: rgba(255,255,255,0.02);
+            transition: all 0.4s ease;
+        }
+
+        .node-content:hover {
+            background: rgba(255,255,255,0.05);
+            border-color: rgba(255,255,255,0.25);
+            transform: translateX(8px);
+        }
+
+        .node-label {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.65rem;
+            color: var(--text-dim);
+            margin-bottom: 0.5rem;
+            letter-spacing: 0.15em;
+            text-transform: uppercase;
+        }
+
+        .node-name {
+            font-size: 1.25rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.02em;
+            margin-bottom: 0.75rem;
+        }
+
+        .node-desc {
+            font-size: 0.85rem;
+            font-weight: 300;
+            color: var(--text-muted);
+            line-height: 1.6;
+        }
+
+        .node-port {
+            width: 8px;
+            height: 8px;
+            border: 1px solid var(--text-dim);
+            background: var(--bg);
+            justify-self: center;
+            transition: all 0.4s ease;
+        }
+
+        .node-port.in {
+            border-radius: 50%;
+        }
+
+        .node-port.out {
+            border-radius: 1px;
+        }
+
+        .pipeline-node.visible .node-port {
+            background: var(--text);
+            border-color: var(--text);
+            box-shadow: 0 0 12px rgba(255,255,255,0.3);
+        }
+
+        .pipeline-connector {
+            position: absolute;
+            left: 30px;
+            top: 100%;
+            width: 1px;
+            height: 40px;
+            transform: translateX(-50%);
+            overflow: hidden;
+        }
+
+        .pipeline-node:last-child .pipeline-connector {
+            display: none;
+        }
+
+        .connector-line {
+            position: absolute;
+            inset: 0;
+            background: rgba(255,255,255,0.12);
+        }
+
+        .connector-pulse {
+            position: absolute;
+            left: 50%;
+            top: -6px;
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            background: var(--text);
+            transform: translateX(-50%);
+            opacity: 0;
+        }
+
+        .pipeline-node.visible .connector-pulse {
+            animation: pulseDown 2s ease-in-out infinite;
+            animation-delay: 0.8s;
+        }
+
+        @keyframes pulseDown {
+            0% { top: -6px; opacity: 0; }
+            10% { opacity: 1; }
+            90% { opacity: 1; }
+            100% { top: 40px; opacity: 0; }
+        }
+
+        /* Controls Section */
+        .controls {
+            background: var(--bg-light);
+            min-height: auto;
+            padding: 8rem 3rem;
+        }
+
+        .controls-map {
+            width: 100%;
+            max-width: 900px;
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 0.75rem 3rem;
+        }
+
+        .control-row {
+            display: flex;
+            align-items: center;
+            gap: 1.25rem;
+            padding: 0.6rem 0.5rem;
+            border-radius: 10px;
+            opacity: 0;
+            transform: translateY(-18px);
+            transition: opacity 0.5s ease, transform 0.5s ease;
+        }
+
+        .control-row.visible {
+            opacity: 1;
+            transform: translateY(0);
+        }
+
+        .control-row:nth-child(1) { transition-delay: 0.05s; }
+        .control-row:nth-child(2) { transition-delay: 0.11s; }
+        .control-row:nth-child(3) { transition-delay: 0.17s; }
+        .control-row:nth-child(4) { transition-delay: 0.23s; }
+        .control-row:nth-child(5) { transition-delay: 0.29s; }
+        .control-row:nth-child(6) { transition-delay: 0.35s; }
+        .control-row:nth-child(7) { transition-delay: 0.41s; }
+        .control-row:nth-child(8) { transition-delay: 0.47s; }
+        .control-row:nth-child(9) { transition-delay: 0.53s; }
+        .control-row:nth-child(10) { transition-delay: 0.59s; }
+
+        .keycap {
+            flex-shrink: 0;
+            min-width: 58px;
+            min-height: 58px;
+            padding: 0 0.75rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: var(--text);
+            color: var(--bg);
+            border-radius: 11px;
+            font-family: 'JetBrains Mono', monospace;
+            font-weight: 600;
+            font-size: 1.05rem;
+            letter-spacing: 0.02em;
+            box-shadow:
+                inset 0 2px 0 rgba(255,255,255,0.18),
+                inset 0 -4px 0 rgba(0,0,0,0.28),
+                0 5px 0 rgba(0,0,0,0.38),
+                0 9px 18px rgba(0,0,0,0.42);
+            transition: transform 0.1s ease, box-shadow 0.1s ease;
+        }
+
+        .keycap svg {
+            width: 22px;
+            height: 22px;
+        }
+
+        .control-row:hover .keycap,
+        .control-row.active .keycap {
+            transform: translateY(4px);
+            box-shadow:
+                inset 0 2px 0 rgba(255,255,255,0.18),
+                inset 0 -2px 0 rgba(0,0,0,0.28),
+                0 1px 0 rgba(0,0,0,0.38),
+                0 4px 8px rgba(0,0,0,0.42);
+        }
+
+        .control-info {
+            display: flex;
+            flex-direction: column;
+            gap: 0.2rem;
+            transition: transform 0.25s ease;
+        }
+
+        .control-row:hover .control-info,
+        .control-row.active .control-info {
+            transform: translateX(5px);
+        }
+
+        .control-action {
+            font-size: 0.95rem;
+            font-weight: 600;
+            letter-spacing: -0.01em;
+            color: var(--text);
+        }
+
+        .control-hint {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.7rem;
+            font-weight: 300;
+            letter-spacing: 0.05em;
+            color: var(--text-muted);
+        }
+
+        .controls-note {
+            margin-top: 3.5rem;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.7rem;
+            font-weight: 300;
+            letter-spacing: 0.18em;
+            text-transform: uppercase;
+            color: var(--text-dim);
+            text-align: center;
+        }
+
+        /* CTA / Footer */
+        .cta {
+            min-height: 80vh;
+            justify-content: flex-end;
+            align-items: flex-start;
+            padding-bottom: 4rem;
+        }
+
+        .cta-title {
+            font-size: clamp(2.5rem, 7vw, 6rem);
+            font-weight: 800;
+            letter-spacing: -0.03em;
+            line-height: 0.95;
+            text-transform: uppercase;
+            margin-bottom: 2rem;
+        }
+
+        .cta-desc {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.75rem;
+            font-weight: 300;
+            letter-spacing: 0.15em;
+            text-transform: uppercase;
+            color: var(--text-muted);
+            max-width: 600px;
+            line-height: 1.8;
+            margin-bottom: 3rem;
+        }
+
+        .btn {
+            display: inline-block;
+            padding: 1rem 2.5rem;
+            border: 1px solid var(--text);
+            color: var(--text);
+            text-decoration: none;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.75rem;
+            font-weight: 400;
+            letter-spacing: 0.15em;
+            text-transform: uppercase;
+            transition: all 0.4s ease;
+            background: transparent;
+            cursor: pointer;
+        }
+
+        .btn:hover {
+            background: var(--text);
+            color: var(--bg);
+        }
+
+        footer {
+            padding: 3rem;
+            border-top: 1px solid rgba(255,255,255,0.06);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.7rem;
+            color: var(--text-dim);
+            letter-spacing: 0.05em;
+        }
+
+        /* Animations */
+        @keyframes fadeIn {
+            to { opacity: 1; }
+        }
+
+        @keyframes slideUp {
+            to { transform: translateY(0); }
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 0.3; }
+            50% { opacity: 1; }
+        }
+
+        /* Scroll Indicators */
+        .scroll-indicator {
+            position: fixed;
+            top: 50%;
+            transform: translateY(-50%);
+            width: 1px;
+            height: 120px;
+            background: rgba(255,255,255,0.12);
+            z-index: 10000;
+            pointer-events: none;
+        }
+
+        .scroll-indicator.left {
+            left: 28px;
+        }
+
+        .scroll-indicator.right {
+            right: 28px;
+        }
+
+        .scroll-indicator .dot {
+            position: absolute;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 5px;
+            height: 5px;
+            border-radius: 50%;
+            background: rgba(255,255,255,0.6);
+            transition: top 0.1s linear;
+        }
+
+        /* Mizu corner mark */
+        .mizu-mark {
+            position: fixed;
+            bottom: 1.75rem;
+            right: 3rem;
+            z-index: 100;
+            display: flex;
+            align-items: center;
+            gap: 0.6rem;
+            mix-blend-mode: difference;
+            pointer-events: none;
+            opacity: 0;
+            animation: fadeIn 1s ease 1s forwards;
+        }
+
+        .mizu-logo {
+            height: 26px;
+            width: auto;
+            display: block;
+        }
+
+        .mizu-text {
+            font-size: 0.85rem;
+            font-weight: 500;
+            letter-spacing: 0.05em;
+            
+            color: #ffffff;
+        }
+
+        /* Responsive */
+        @media (max-width: 768px) {
+            nav {
+                padding: 1.5rem;
+            }
+            .nav-links {
+                display: none;
+            }
+            .features-grid {
+                grid-template-columns: 1fr;
+            }
+            .pipeline-node {
+                grid-template-columns: 1fr;
+                gap: 1rem;
+            }
+            .node-port,
+            .pipeline-connector {
+                display: none;
+            }
+            .node-index {
+                text-align: left;
+                margin-bottom: -0.5rem;
+            }
+            .scroll-indicator {
+                display: none;
+            }
+            .controls-map {
+                grid-template-columns: 1fr;
+                gap: 0.5rem;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <canvas id="frameCanvas"></canvas>
+
+    <div class="scroll-indicator left">
+        <div class="dot" id="scrollDotLeft"></div>
+    </div>
+    <div class="scroll-indicator right">
+        <div class="dot" id="scrollDotRight"></div>
+    </div>
+
+    <div class="mizu-mark">
+       
+        <span class="mizu-text">Mizu</span>
+    </div>
+
+    <nav>
+        <div class="logo">
+            <div class="logo-icon">
+                <svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    <circle cx="16" cy="16" r="2" fill="white"/>
+                    <line x1="16" y1="14" x2="16" y2="4" stroke="white" stroke-width="1"/>
+                    <line x1="16" y1="18" x2="16" y2="28" stroke="white" stroke-width="1"/>
+                    <line x1="14" y1="16" x2="4" y2="16" stroke="white" stroke-width="1"/>
+                    <line x1="18" y1="16" x2="28" y2="16" stroke="white" stroke-width="1"/>
+                    <line x1="14.6" y1="14.6" x2="7.4" y2="7.4" stroke="white" stroke-width="1"/>
+                    <line x1="17.4" y1="17.4" x2="24.6" y2="24.6" stroke="white" stroke-width="1"/>
+                    <line x1="17.4" y1="14.6" x2="24.6" y2="7.4" stroke="white" stroke-width="1"/>
+                    <line x1="14.6" y1="17.4" x2="7.4" y2="24.6" stroke="white" stroke-width="1"/>
+                </svg>
+            </div>
+            <div class="logo-text">
+                Gamecam<br>Navigator
+            </div>
+        </div>
+        <div class="nav-links">
+            <a href="#chain">Chain</a>
+            <a href="#features">Features</a>
+            <a href="#why">Why</a>
+            <a href="#architecture">System</a>
+            <a href="#controls">Controls</a>
+        </div>
+        <div class="go-fast">Get now</div>
+    </nav>
+
+    <!-- Hero Section -->
+    <section class="hero">
+        <canvas id="dot-matrix"></canvas>
+        <div class="hero-text">
+            <div class="hero-subtitle">After Effects Plugin // Camera Animation Reimagined</div>
+            <h1 class="hero-title">
+                <span>Camera</span>
+                <span>Navigator</span>
+            </h1>
+        </div>
+    </section>
+
+    <!-- Chain Section -->
+    <section class="chain-section" id="chain">
+        <canvas id="wireframe-canvas"></canvas>
+        <div class="chain-text">
+            <div class="chain-label">The Chain Motion System</div>
+            <h2 class="chain-title">Stack Your Moves</h2>
+        </div>
+    </section>
+
+    <!-- Features Section -->
+    <section class="features" id="features">
+        <div class="section-header">
+            <div class="section-label">Capabilities</div>
+            <h2 class="section-title">Key Features</h2>
+        </div>
+        <div class="features-grid">
+            <div class="feature-item">
+                <div class="feature-num">01</div>
+                <div class="feature-title">FPS Navigation</div>
+                <div class="feature-desc">WASD movement + mouse look directly in your After Effects viewport. Fly through 3D scenes exactly like a video game.</div>
+            </div>
+            <div class="feature-item">
+                <div class="feature-num">02</div>
+                <div class="feature-title">Auto Keyframing</div>
+                <div class="feature-desc">Every movement is recorded as position and rotation keyframes in real time. No manual placement. No guesswork.</div>
+            </div>
+            <div class="feature-item">
+                <div class="feature-num">03</div>
+                <div class="feature-title">Chain Motion</div>
+                <div class="feature-desc">Stack multiple independent motion segments on top of each other. Build complex camera paths piece by piece.</div>
+            </div>
+            <div class="feature-item">
+                <div class="feature-num">04</div>
+                <div class="feature-title">Draft Mode</div>
+                <div class="feature-desc">Auto-switches to quarter resolution during navigation for smooth performance, even in heavy compositions.</div>
+            </div>
+            <div class="feature-item">
+                <div class="feature-num">05</div>
+                <div class="feature-title">Gimbal Lock Free</div>
+                <div class="feature-desc">Two-null YAW/PITCH hierarchy prevents gimbal lock when looking straight up or down. Clean rotations always.</div>
+            </div>
+            <div class="feature-item">
+                <div class="feature-num">06</div>
+                <div class="feature-title">Full Undo</div>
+                <div class="feature-desc">All operations are grouped for clean, predictable undo. Experiment freely without breaking your timeline.</div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Why Gamecam Section -->
+    <section class="why-gamecam" id="why">
+        <div class="section-header">
+            <div class="section-label">The Problem</div>
+            <h2 class="section-title">Why Gamecam</h2>
+        </div>
+        <div class="why-grid">
+            <div class="why-item">
+                <div class="why-stat">10x</div>
+                <div class="why-title">Faster Workflows</div>
+                <div class="why-desc">What used to take hours of manual keyframing now happens in minutes. Fly through your scene once and the camera path is done.</div>
+            </div>
+            <div class="why-item">
+                <div class="why-stat">0</div>
+                <div class="why-title">Guessed Paths</div>
+                <div class="why-desc">Stop imagining what the camera path looks like. Navigate in real-time through your actual 3D scene and see exactly what you get.</div>
+            </div>
+            <div class="why-item">
+                <div class="why-stat">∞</div>
+                <div class="why-title">Editable Output</div>
+                <div class="why-desc">Every flight generates standard After Effects keyframes. Tweak timing, easing, and position like any normal animation layer.</div>
+            </div>
+        </div>
+        <div class="why-statement">
+            <div class="why-line">Traditional camera animation means placing hundreds of keyframes,</div>
+            <div class="why-line">guessing spatial relationships, and wrestling with the sliders.</div>
+            <div class="why-line why-line-accent">Gamecam replaces all of it with instinct.</div>
+        </div>
+    </section>
+
+    <!-- Architecture Section -->
+    <section class="architecture" id="architecture">
+        <div class="section-header">
+            <div class="section-label">System Architecture</div>
+            <h2 class="section-title">Three-Process Pipeline</h2>
+        </div>
+        <div class="pipeline">
+            <div class="pipeline-node">
+                <div class="node-index">01</div>
+                <div class="node-content">
+                    <div class="node-label">Input Layer</div>
+                    <div class="node-name">CEP Panel</div>
+                    <div class="node-desc">HTML / JS / CSS dockable panel. Captures keyboard and mouse input in the AE viewport.</div>
+                </div>
+                <div class="node-port out"></div>
+                <div class="pipeline-connector">
+                    <div class="connector-line"></div>
+                    <div class="connector-pulse"></div>
+                </div>
+            </div>
+            <div class="pipeline-node">
+                <div class="node-index">02</div>
+                <div class="node-content">
+                    <div class="node-label">Bridge</div>
+                    <div class="node-name">cameranav_bridge.exe</div>
+                    <div class="node-desc">Named-pipe to shared-memory translator. Lightweight Win32 process relaying commands.</div>
+                </div>
+                <div class="node-port in"></div>
+                <div class="node-port out"></div>
+                <div class="pipeline-connector">
+                    <div class="connector-line"></div>
+                    <div class="connector-pulse"></div>
+                </div>
+            </div>
+            <div class="pipeline-node">
+                <div class="node-index">03</div>
+                <div class="node-content">
+                    <div class="node-label">Engine</div>
+                    <div class="node-name">Gamecam.aex</div>
+                    <div class="node-desc">C++ AEGP plugin running an idle hook at AE's refresh rate. Reads shared memory and manipulates the AE DOM.</div>
+                </div>
+                <div class="node-port in"></div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Controls Section -->
+    <section class="controls" id="controls">
+        <div class="section-header">
+            <div class="section-label">Input Mapping</div>
+            <h2 class="section-title">Controls</h2>
+        </div>
+        <div class="controls-map">
+            <div class="control-row" data-key="w">
+                <div class="keycap"><span>W</span></div>
+                <div class="control-info">
+                    <div class="control-action">Move forward</div>
+                    <div class="control-hint">Translate into the scene</div>
+                </div>
+            </div>
+            <div class="control-row" data-key="s">
+                <div class="keycap"><span>S</span></div>
+                <div class="control-info">
+                    <div class="control-action">Move backward</div>
+                    <div class="control-hint">Pull back from the scene</div>
+                </div>
+            </div>
+            <div class="control-row" data-key="a">
+                <div class="keycap"><span>A</span></div>
+                <div class="control-info">
+                    <div class="control-action">Strafe left</div>
+                    <div class="control-hint">Slide left without turning</div>
+                </div>
+            </div>
+            <div class="control-row" data-key="d">
+                <div class="keycap"><span>D</span></div>
+                <div class="control-info">
+                    <div class="control-action">Strafe right</div>
+                    <div class="control-hint">Slide right without turning</div>
+                </div>
+            </div>
+            <div class="control-row" data-key="q">
+                <div class="keycap"><span>Q</span></div>
+                <div class="control-info">
+                    <div class="control-action">Move down</div>
+                    <div class="control-hint">Descend in world space</div>
+                </div>
+            </div>
+            <div class="control-row" data-key="e">
+                <div class="keycap"><span>E</span></div>
+                <div class="control-info">
+                    <div class="control-action">Move up</div>
+                    <div class="control-hint">Ascend in world space</div>
+                </div>
+            </div>
+            <div class="control-row" data-key="shift">
+                <div class="keycap"><span>Shift</span></div>
+                <div class="control-info">
+                    <div class="control-action">Sprint</div>
+                    <div class="control-hint">Hold for 2× movement speed</div>
+                </div>
+            </div>
+            <div class="control-row">
+                <div class="keycap">
+                    <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                        <path d="M5 3 L19 12 L12.5 13 L9.5 20 Z" fill="currentColor"/>
+                    </svg>
+                </div>
+                <div class="control-info">
+                    <div class="control-action">Mouse drag</div>
+                    <div class="control-hint">Aim the camera freely</div>
+                </div>
+            </div>
+            <div class="control-row" data-key="escape">
+                <div class="keycap"><span>Esc</span></div>
+                <div class="control-info">
+                    <div class="control-action">Stop navigation</div>
+                    <div class="control-hint">End flight, commit keyframes</div>
+                </div>
+            </div>
+            <div class="control-row">
+                <div class="keycap"><span>+</span></div>
+                <div class="control-info">
+                    <div class="control-action">Snapshot</div>
+                    <div class="control-hint">Stamp a keyframe at the playhead</div>
+                </div>
+            </div>
+        </div>
+        <div class="controls-note">Tap W · A · S · D — the keys respond</div>
+    </section>
+
+    <!-- CTA Section -->
+    <section class="cta">
+        <div class="hero-text">
+            <div class="cta-desc">
+                Stop placing keyframes one by one. Stop imagining your camera path. 
+                Start flying. After Effects 2020+ · Windows 10/11
+            </div>
+            <h2 class="cta-title">
+                <span style="display: inline-block; animation: slideUp 1s ease forwards;">Your Best</span><br>
+                <span style="display: inline-block; animation: slideUp 1s ease 0.15s forwards;">Work Doesn</span><span style="display: inline-block; animation: slideUp 1s ease 0.25s forwards;">'t</span><br>
+                <span style="display: inline-block; animation: slideUp 1s ease 0.35s forwards;">Wait.</span>
+            </h2>
+            <a href="#" class="btn">Download Now</a>
+        </div>
+    </section>
+
+    <footer>
+        <div>© 2026 Gamecam</div>
+        <div>MIT License · C++17 · AE 2020+</div>
+    </footer>
+
+    <script>
+        // ==================== DOT MATRIX ANIMATION ====================
+        (function() {
+            const canvas = document.getElementById('dot-matrix');
+            const ctx = canvas.getContext('2d');
+            let width, height;
+            let dots = [];
+            let time = 0;
+            const SPACING = 18;
+            const DOT_SIZE = 2.5;
+
+            function resize() {
+                const rect = canvas.getBoundingClientRect();
+                width = rect.width;
+                height = rect.height;
+                canvas.width = width * window.devicePixelRatio;
+                canvas.height = height * window.devicePixelRatio;
+                ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
+                initDots();
+            }
+
+            function initDots() {
+                dots = [];
+                const cols = Math.floor(width / SPACING);
+                const rows = Math.floor(height / SPACING);
+                const offsetX = (width - cols * SPACING) / 2 + SPACING / 2;
+                const offsetY = (height - rows * SPACING) / 2 + SPACING / 2;
+
+                for (let y = 0; y < rows; y++) {
+                    for (let x = 0; x < cols; x++) {
+                        dots.push({
+                            x: offsetX + x * SPACING,
+                            y: offsetY + y * SPACING,
+                            baseX: offsetX + x * SPACING,
+                            baseY: offsetY + y * SPACING,
+                            phase: Math.random() * Math.PI * 2
+                        });
+                    }
+                }
+            }
+
+            function draw() {
+                ctx.clearRect(0, 0, width, height);
+                time += 0.015;
+
+                const mouseX = width / 2;
+                const mouseY = height / 2;
+                const radius = 200;
+
+                dots.forEach(dot => {
+                    const dx = dot.x - mouseX;
+                    const dy = dot.y - mouseY;
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+                    
+                    // Wave effect
+                    const wave = Math.sin(dist * 0.02 - time * 3) * 0.5 + 0.5;
+                    const wave2 = Math.sin(dot.baseX * 0.01 + time * 2) * Math.cos(dot.baseY * 0.01 + time * 1.5);
+                    
+                    let brightness = 0.15 + wave * 0.25 + wave2 * 0.1;
+                    
+                    // Mouse interaction
+                    if (dist < radius) {
+                        const factor = 1 - dist / radius;
+                        brightness += factor * 0.5;
+                        dot.x += (dot.baseX - dot.x) * 0.05;
+                        dot.y += (dot.baseY - dot.y) * 0.05;
+                    }
+
+                    brightness = Math.max(0.08, Math.min(0.9, brightness));
+                    
+                    const alpha = brightness;
+                    const size = DOT_SIZE * (0.7 + brightness * 0.6);
+
+                    ctx.beginPath();
+                    ctx.arc(dot.x, dot.y, size, 0, Math.PI * 2);
+                    ctx.fillStyle = `rgba(200, 200, 200, ${alpha})`;
+                    ctx.fill();
+                });
+
+                requestAnimationFrame(draw);
+            }
+
+            window.addEventListener('resize', resize);
+            resize();
+            draw();
+        })();
+
+        // ==================== WIREFRAME 3D DIAGRAM ====================
+        (function() {
+            const canvas = document.getElementById('wireframe-canvas');
+            const ctx = canvas.getContext('2d');
+            let width, height;
+            let time = 0;
+            let labels = [
+                'YAW', 'PITCH', 'KEYFRAME', 'POSITION', 'ROTATION',
+                'AUTOKEY', 'SNAPSHOT', 'CHAIN', 'MOTION', 'VIEWPORT',
+                'FLYTHROUGH', 'REALTIME', 'DRAFTMODE'
+            ];
+
+            function resize() {
+                const rect = canvas.getBoundingClientRect();
+                width = rect.width;
+                height = rect.height;
+                canvas.width = width * window.devicePixelRatio;
+                canvas.height = height * window.devicePixelRatio;
+                ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
+            }
+
+            function draw() {
+                ctx.clearRect(0, 0, width, height);
+                time += 0.008;
+
+                const cx = width / 2;
+                const cy = height / 2 + 30;
+                const rx = Math.min(width * 0.35, 280);
+                const ry = Math.min(height * 0.2, 120);
+                
+                // Draw ellipses
+                const tilt = 0.25;
+                const numPoints = 60;
+                
+                // Draw ellipse wireframe
+                ctx.strokeStyle = 'rgba(255,255,255,0.25)';
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                for (let i = 0; i <= numPoints; i++) {
+                    const angle = (i / numPoints) * Math.PI * 2;
+                    const x = cx + Math.cos(angle) * rx;
+                    const y = cy + Math.sin(angle) * ry * tilt;
+                    if (i === 0) ctx.moveTo(x, y);
+                    else ctx.lineTo(x, y);
+                }
+                ctx.closePath();
+                ctx.stroke();
+
+                // Draw inner ellipse
+                ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+                ctx.beginPath();
+                for (let i = 0; i <= numPoints; i++) {
+                    const angle = (i / numPoints) * Math.PI * 2;
+                    const x = cx + Math.cos(angle) * rx * 0.7;
+                    const y = cy + Math.sin(angle) * ry * tilt * 0.7;
+                    if (i === 0) ctx.moveTo(x, y);
+                    else ctx.lineTo(x, y);
+                }
+                ctx.closePath();
+                ctx.stroke();
+
+                // Draw vertical lines with labels
+                const numLines = labels.length;
+                ctx.textAlign = 'center';
+                ctx.font = '300 10px "JetBrains Mono", monospace';
+                
+                labels.forEach((label, i) => {
+                    const angle = (i / numLines) * Math.PI * 2 - Math.PI / 2 + time * 0.3;
+                    const x = cx + Math.cos(angle) * rx;
+                    const y = cy + Math.sin(angle) * ry * tilt;
+                    
+                    const lineHeight = 80 + Math.sin(time + i * 0.5) * 20;
+                    const topY = y - lineHeight;
+                    
+                    // Line
+                    ctx.strokeStyle = 'rgba(255,255,255,0.15)';
+                    ctx.beginPath();
+                    ctx.moveTo(x, y);
+                    ctx.lineTo(x, topY);
+                    ctx.stroke();
+                    
+                    // Small square
+                    ctx.fillStyle = 'rgba(255,255,255,0.35)';
+                    ctx.fillRect(x - 2, topY - 2, 4, 4);
+                    
+                    // Label - rotated
+                    ctx.save();
+                    ctx.translate(x, topY - 10);
+                    ctx.rotate(-Math.PI / 2);
+                    ctx.fillStyle = 'rgba(255,255,255,0.5)';
+                    ctx.fillText(label, 0, 0);
+                    ctx.restore();
+                });
+
+                // Draw center dot
+                ctx.fillStyle = 'rgba(255,255,255,0.6)';
+                ctx.beginPath();
+                ctx.arc(cx, cy, 3, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Draw orbit rings
+                ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+                ctx.beginPath();
+                ctx.arc(cx, cy, rx * 0.4, 0, Math.PI * 2);
+                ctx.stroke();
+
+                ctx.strokeStyle = 'rgba(255,255,255,0.05)';
+                ctx.beginPath();
+                ctx.arc(cx, cy, rx * 0.55, 0, Math.PI * 2);
+                ctx.stroke();
+
+                requestAnimationFrame(draw);
+            }
+
+            window.addEventListener('resize', resize);
+            resize();
+            draw();
+        })();
+
+        // ==================== SCROLL ANIMATIONS ====================
+        (function() {
+            const observerOptions = {
+                threshold: 0.1,
+                rootMargin: '0px 0px -50px 0px'
+            };
+
+            const observer = new IntersectionObserver((entries) => {
+                entries.forEach(entry => {
+                    if (entry.isIntersecting) {
+                        entry.target.classList.add('visible');
+                    }
+                });
+            }, observerOptions);
+
+            document.querySelectorAll('.feature-item').forEach(el => observer.observe(el));
+            document.querySelectorAll('.why-item').forEach(el => observer.observe(el));
+            document.querySelectorAll('.why-line').forEach((el, i) => {
+                el.style.transitionDelay = `${i * 0.15}s`;
+                observer.observe(el);
+            });
+            document.querySelectorAll('.pipeline-node').forEach(el => observer.observe(el));
+            document.querySelectorAll('.control-row').forEach(el => observer.observe(el));
+        })();
+
+        // ==================== CONTROL KEY FEEDBACK ====================
+        (function() {
+            const rows = document.querySelectorAll('.control-row[data-key]');
+            window.addEventListener('keydown', (e) => {
+                const k = e.key.toLowerCase();
+                rows.forEach(row => {
+                    if (row.dataset.key === k) row.classList.add('active');
+                });
+            });
+            window.addEventListener('keyup', (e) => {
+                const k = e.key.toLowerCase();
+                rows.forEach(row => {
+                    if (row.dataset.key === k) row.classList.remove('active');
+                });
+            });
+        })();
+
+        // ==================== PARALLAX ====================
+        (function() {
+            let ticking = false;
+            window.addEventListener('scroll', () => {
+                if (!ticking) {
+                    requestAnimationFrame(() => {
+                        const scrolled = window.pageYOffset;
+                        const parallax = document.querySelector('.hero');
+                        if (parallax) {
+                            parallax.style.transform = `translateY(${scrolled * 0.3}px)`;
+                        }
+                        ticking = false;
+                    });
+                    ticking = true;
+                }
+            });
+        })();
+
+        // ==================== COLOR INVERSION ====================
+        (function() {
+            const whySection = document.getElementById('why');
+            const footer = document.querySelector('footer');
+            let ticking = false;
+
+            function updateInversion() {
+                const whyRect = whySection ? whySection.getBoundingClientRect() : { top: window.innerHeight };
+                const footerRect = footer ? footer.getBoundingClientRect() : { top: window.innerHeight + 1 };
+                const shouldInvert = whyRect.top < window.innerHeight && footerRect.top > window.innerHeight;
+                const wasInverted = document.body.classList.contains('inverted');
+                document.body.classList.toggle('inverted', shouldInvert);
+                if (wasInverted !== shouldInvert) {
+                    window.dispatchEvent(new Event('inversionchange'));
+                }
+            }
+
+            window.addEventListener('scroll', () => {
+                if (!ticking) {
+                    requestAnimationFrame(() => {
+                        updateInversion();
+                        ticking = false;
+                    });
+                    ticking = true;
+                }
+            });
+            updateInversion();
+        })();
+
+        // ==================== VIEWPORT BORDER FRAME (canvas) ====================
+        (function() {
+            const canvas = document.getElementById('frameCanvas');
+            const ctx = canvas.getContext('2d');
+            const chainSection = document.getElementById('chain');
+            let ticking = false;
+            let isActive = false;
+
+            function resize() {
+                canvas.width = window.innerWidth * window.devicePixelRatio;
+                canvas.height = window.innerHeight * window.devicePixelRatio;
+                ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
+                if (isActive) drawFrame();
+            }
+
+            function roundRect(ctx, x, y, width, height, radius) {
+                ctx.beginPath();
+                ctx.moveTo(x + radius, y);
+                ctx.lineTo(x + width - radius, y);
+                ctx.quadraticCurveTo(x + width, y, x + width, y + radius);
+                ctx.lineTo(x + width, y + height - radius);
+                ctx.quadraticCurveTo(x + width, y + height, x + width - radius, y + height);
+                ctx.lineTo(x + radius, y + height);
+                ctx.quadraticCurveTo(x, y + height, x, y + height - radius);
+                ctx.lineTo(x, y + radius);
+                ctx.quadraticCurveTo(x, y, x + radius, y);
+                ctx.closePath();
+            }
+
+            function drawFrame() {
+                const w = window.innerWidth;
+                const h = window.innerHeight;
+                const inverted = document.body.classList.contains('inverted');
+                ctx.clearRect(0, 0, w, h);
+
+                // Fill entire canvas with gray (dark when inverted for contrast on light bg)
+                ctx.fillStyle = inverted ? '#1a1a1a' : '#8a8a8a';
+                ctx.fillRect(0, 0, w, h);
+
+                // Cut out rounded inner rectangle
+                ctx.globalCompositeOperation = 'destination-out';
+                roundRect(ctx, 14, 14, w - 28, h - 28, 24);
+                ctx.fill();
+                ctx.globalCompositeOperation = 'source-over';
+            }
+
+            function updateFrame() {
+                const rect = chainSection ? chainSection.getBoundingClientRect() : { top: window.innerHeight };
+                const shouldBeActive = rect.top < window.innerHeight * 0.5;
+                if (shouldBeActive !== isActive) {
+                    isActive = shouldBeActive;
+                    canvas.classList.toggle('active', isActive);
+                    if (isActive) drawFrame();
+                }
+            }
+
+            window.addEventListener('resize', resize);
+            window.addEventListener('inversionchange', () => {
+                if (isActive) drawFrame();
+            });
+            window.addEventListener('scroll', () => {
+                if (!ticking) {
+                    requestAnimationFrame(() => {
+                        updateFrame();
+                        ticking = false;
+                    });
+                    ticking = true;
+                }
+            });
+            resize();
+            updateFrame();
+        })();
+
+        // ==================== SCROLL INDICATORS ====================
+        (function() {
+            const dotLeft = document.getElementById('scrollDotLeft');
+            const dotRight = document.getElementById('scrollDotRight');
+            let ticking = false;
+
+            function updateDots() {
+                const scrollTop = window.pageYOffset;
+                const docHeight = document.body.scrollHeight - window.innerHeight;
+                const progress = docHeight > 0 ? scrollTop / docHeight : 0;
+                const topPercent = Math.min(100, Math.max(0, progress * 100));
+                const topPx = (topPercent / 100) * 120 - 2.5; // 120px track height, 5px dot
+                dotLeft.style.top = topPx + 'px';
+                dotRight.style.top = topPx + 'px';
+            }
+
+            window.addEventListener('scroll', () => {
+                if (!ticking) {
+                    requestAnimationFrame(() => {
+                        updateDots();
+                        ticking = false;
+                    });
+                    ticking = true;
+                }
+            });
+            updateDots();
+        })();
+
+
+        // ==================== STICKY SMOOTH SCROLL ====================
+        (function() {
+            const features = document.querySelector('#features');
+            const why = document.querySelector('#why');
+            let targetY = 0;
+            let currentY = 0;
+            let ease = 0.08;
+            let isScrolling = false;
+            let maxDelta = 120;
+            let tension = 0;
+            let releaseTimeout;
+            const tensionFactor = 0.8;
+            const releaseThreshold = window.innerHeight * 0.12;
+
+            function isInStickyRegion(y) {
+                if (!features || !why) return false;
+                return y >= features.offsetTop && y <= why.offsetTop + why.offsetHeight;
+            }
+
+            function getCurrentStickySection() {
+                if (!features || !why) return null;
+                const featuresMid = features.offsetTop + features.offsetHeight * 0.5;
+                return currentY < featuresMid ? 'features' : 'why';
+            }
+
+            function springBackTo(section) {
+                tension = 0;
+                if (section === 'features') targetY = features.offsetTop;
+                else if (section === 'why') targetY = why.offsetTop;
+                if (!isScrolling) {
+                    isScrolling = true;
+                    smoothLoop();
+                }
+            }
+
+            window.addEventListener('wheel', (e) => {
+                e.preventDefault();
+                const delta = Math.max(-maxDelta, Math.min(maxDelta, e.deltaY));
+                const direction = Math.sign(delta);
+                clearTimeout(releaseTimeout);
+
+                if (isInStickyRegion(targetY)) {
+                    const section = getCurrentStickySection();
+                    const scrollingIntoBoundary = (section === 'features' && direction > 0) || (section === 'why' && direction < 0);
+
+                    if (scrollingIntoBoundary) {
+                        tension += delta * tensionFactor;
+                        tension = Math.max(-releaseThreshold * 1.3, Math.min(releaseThreshold * 1.3, tension));
+
+                        if (section === 'features' && tension > releaseThreshold) {
+                            // Release to Why Gamecam
+                            targetY = why.offsetTop;
+                            tension = 0;
+                        } else if (section === 'why' && tension < -releaseThreshold) {
+                            // Release back to Features
+                            targetY = features.offsetTop;
+                            tension = 0;
+                        } else {
+                            // Stick and move slightly with tension
+                            targetY = (section === 'features' ? features.offsetTop : why.offsetTop) + tension;
+                            releaseTimeout = setTimeout(() => springBackTo(section), 180);
+                        }
+                        ease = 0.09;
+                    } else {
+                        // Scrolling away from boundary — normal scroll
+                        targetY += delta * 1.5;
+                        tension = 0;
+                        ease = 0.08;
+                    }
+                } else {
+                    targetY += delta * 1.5;
+                    tension = 0;
+                    ease = 0.08;
+                }
+
+                targetY = Math.max(0, Math.min(targetY, document.body.scrollHeight - window.innerHeight));
+
+                if (!isScrolling) {
+                    isScrolling = true;
+                    smoothLoop();
+                }
+            }, { passive: false });
+
+            function smoothLoop() {
+                const diff = targetY - currentY;
+                if (Math.abs(diff) < 0.5) {
+                    currentY = targetY;
+                    window.scrollTo(0, currentY);
+                    isScrolling = false;
+                    return;
+                }
+                currentY += diff * ease;
+                window.scrollTo(0, currentY);
+                requestAnimationFrame(smoothLoop);
+            }
+
+            // Smooth scroll for anchor links
+            document.querySelectorAll('a[href^="#"]').forEach(anchor => {
+                anchor.addEventListener('click', function(e) {
+                    e.preventDefault();
+                    const target = document.querySelector(this.getAttribute('href'));
+                    if (target) {
+                        targetY = target.getBoundingClientRect().top + window.pageYOffset;
+                        if (!isScrolling) {
+                            isScrolling = true;
+                            smoothLoop();
+                        }
+                    }
+                });
+            });
+        })();
+    </script>
+</body>
+</html>

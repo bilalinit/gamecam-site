@@ -1,0 +1,8 @@
+# Ignore everything by default
+*
+
+# ...except the main page
+!index.html
+!readme.md
+# Keep this ignore file tracked as well
+!.gitignore
