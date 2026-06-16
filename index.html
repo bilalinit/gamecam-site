@@ -1594,8 +1594,8 @@
             let tension = 0;
             let releaseTimeout;
             let lastTime = 0;
-            const tensionFactor = 0.8;
-            const releaseThreshold = window.innerHeight * 0.12;
+            const tensionFactor = 1.25;
+            const releaseThreshold = window.innerHeight * 0.03;
 
             function isInStickyRegion(y) {
                 if (!features || !why) return false;
@@ -1658,7 +1658,7 @@
                         } else {
                             // Stick and move slightly with tension
                             targetY = (section === 'features' ? features.offsetTop : why.offsetTop) + tension;
-                            releaseTimeout = setTimeout(() => springBackTo(section), 180);
+                            releaseTimeout = setTimeout(() => springBackTo(section), 400);
                         }
                         ease = 0.09;
                     } else {
