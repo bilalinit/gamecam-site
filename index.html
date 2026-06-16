@@ -24,10 +24,6 @@
             --grain: url('data:image/svg+xml;utf8,<svg viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg"><filter id="n"><feTurbulence type="fractalNoise" baseFrequency="0.7" numOctaves="2" stitchTiles="stitch"/></filter><rect width="100%" height="100%" filter="url(%23n)" opacity="0.3"/></svg>');
         }
 
-        html {
-            scroll-behavior: smooth;
-        }
-
         body {
             font-family: 'Inter', sans-serif;
             background: var(--bg);
@@ -828,6 +824,17 @@
             transition: top 0.1s linear;
         }
 
+        /* Native scrollbar — hidden entirely. Page still scrolls; the side-rail
+           scroll-indicators and custom smooth-scroll provide the scroll UI. */
+        html {
+            scrollbar-width: none;              /* Firefox */
+        }
+        ::-webkit-scrollbar {
+            width: 0;
+            height: 0;
+            display: none;                      /* Chrome, Safari, Edge */
+        }
+
         /* Mizu corner mark */
         .mizu-mark {
             position: fixed;
@@ -1586,6 +1593,7 @@
             let maxDelta = 120;
             let tension = 0;
             let releaseTimeout;
+            let lastTime = 0;
             const tensionFactor = 0.8;
             const releaseThreshold = window.innerHeight * 0.12;
 
@@ -1611,8 +1619,23 @@
             }
 
             window.addEventListener('wheel', (e) => {
+                // Normalize wheel units: Firefox fires line/page deltas (deltaMode 1/2),
+                // Chrome fires pixel deltas (0). Convert to pixels so both scroll at the same speed.
+                const unit = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? window.innerHeight : 1;
+                const rawDelta = e.deltaY * unit;
+
+                // Trackpads / precision input fire a stream of tiny deltas with inertia.
+                // Let the browser scroll those natively; only discrete mouse-wheel notches
+                // (large deltas) take over for the smooth + snap behavior.
+                if (Math.abs(rawDelta) < 40) {
+                    if (isScrolling) { isScrolling = false; currentY = window.pageYOffset; targetY = currentY; }
+                    return;
+                }
+
                 e.preventDefault();
-                const delta = Math.max(-maxDelta, Math.min(maxDelta, e.deltaY));
+                // Resync to the real position (e.g. after native trackpad scrolling) before taking over.
+                if (!isScrolling) { currentY = window.pageYOffset; targetY = currentY; }
+                const delta = Math.max(-maxDelta, Math.min(maxDelta, rawDelta));
                 const direction = Math.sign(delta);
                 clearTimeout(releaseTimeout);
 
@@ -1658,15 +1681,22 @@
                 }
             }, { passive: false });
 
-            function smoothLoop() {
+            function smoothLoop(now) {
+                now = now || performance.now();
+                if (!lastTime) lastTime = now;
+                const dt = Math.min((now - lastTime) / 1000, 0.05);
+                lastTime = now;
                 const diff = targetY - currentY;
                 if (Math.abs(diff) < 0.5) {
                     currentY = targetY;
                     window.scrollTo(0, currentY);
                     isScrolling = false;
+                    lastTime = 0;
                     return;
                 }
-                currentY += diff * ease;
+                // Frame-rate-independent easing — `ease` stays the per-60fps rate, so
+                // motion is identical on 60 / 120 / 144Hz displays.
+                currentY += diff * (1 - Math.exp(-ease * 60 * dt));
                 window.scrollTo(0, currentY);
                 requestAnimationFrame(smoothLoop);
             }
